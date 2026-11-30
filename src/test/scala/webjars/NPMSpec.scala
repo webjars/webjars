@@ -106,6 +106,27 @@ object NPMSpec extends ZIOSpecDefault:
           }
         }
       },
+      test("git repo without a package.json version uses the requested tag (mozilla/pdf.js)") {
+        withNpm { npm =>
+          npm.info("mozilla/pdf.js", "v6.5.438").map { info =>
+            assertTrue(info.name == "pdf.js", npm.releaseVersion(None, info).toString == "6.5.438")
+          }
+        }
+      },
+      test("git defaults keep a declared version and fill a missing or blank one") {
+        import zio.json.ast.Json
+        def version(json: Json) = json.asObject.flatMap(_.get("version")).flatMap(_.asString)
+        def repoUrl(json: Json) = json.asObject.flatMap(_.get("repository")).flatMap(_.asObject).flatMap(_.get("url")).flatMap(_.asString)
+        val declared = NPM.withGitDefaults(Json.Obj("version" -> Json.Str("2.2.5")), "https://github.com/a/b.git", "v9")
+        val missing = NPM.withGitDefaults(Json.Obj("name" -> Json.Str("b")), "https://github.com/a/b.git", "v9")
+        val blank = NPM.withGitDefaults(Json.Obj("version" -> Json.Str(" ")), "https://github.com/a/b.git", "v9")
+        assertTrue(
+          version(declared).contains("2.2.5"),
+          version(missing).contains("v9"),
+          version(blank).contains("v9"),
+          repoUrl(missing).contains("https://github.com/a/b.git"),
+        )
+      },
       test("@types/react works for 15.0.3") {
         withNpm { npm =>
           npm.info("@types/react", "15.0.3").map { info =>

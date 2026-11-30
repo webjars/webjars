@@ -163,8 +163,7 @@ case class NPMLive(client: Client, git: Git, gitHub: GitHub, maven: Maven, semVe
       defer:
         val withForkRepo = if git.isGit(packageNameOrGitRepo) then
           val gitUrlStr = git.gitUrl(packageNameOrGitRepo).run
-          val repoObj = Json.Obj("url" -> Json.Str(gitUrlStr))
-          packageJson.asObject.map(obj => Json.Obj(obj.toMap.updated("repository", repoObj).toSeq*)).getOrElse(packageJson)
+          NPM.withGitDefaults(packageJson, gitUrlStr, version)
         else
           packageJson
 
@@ -384,6 +383,17 @@ object NPM:
     archiveLicenseCandidates(archive).map(detectArchiveLicense)
 
   val live: ZLayer[Client & Git & GitHub & Maven & SemVer, Nothing, NPM] = ZLayer.derive[NPMLive]
+
+  /** A git repo's `package.json` points at the repo itself, and when it has
+   *  no `version` (e.g. mozilla/pdf.js, whose root package is private) the
+   *  requested tag is the version; otherwise the WebJar version is empty. */
+  private[webjars] def withGitDefaults(packageJson: Json, gitUrl: String, requestedVersion: Version): Json =
+    packageJson.asObject.fold(packageJson) { obj =>
+      val fields = obj.toMap.updated("repository", Json.Obj("url" -> Json.Str(gitUrl)))
+      val hasVersion = fields.get("version").flatMap(_.asString).exists(_.trim.nonEmpty)
+      val withVersion = if hasVersion then fields else fields.updated("version", Json.Str(requestedVersion))
+      Json.Obj(withVersion.toSeq*)
+    }
 
   def uriIsh(repository: String): String =
     if repository.startsWith("git+https://") then

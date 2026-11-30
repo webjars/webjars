@@ -96,6 +96,21 @@ object DeployWebJarSpec extends ZIOSpecDefault:
           )
       }
     },
+    test("an empty release version fails as missing metadata before reaching Maven Central") {
+      withDeploy { (deployWebJar, _, _) =>
+        deployWebJar.deploy(FailingLicenseDeployable, "no-version", "").runCollect.exit.map { exit =>
+          val failure = exit.causeOption.flatMap(_.failureOption).map(DeployFailure.classify)
+          assertTrue(
+            exit.causeOption.flatMap(_.failureOption).exists {
+              case MissingMetadataException(_, errors) => errors == Seq("version")
+              case _                                   => false
+            },
+            failure.exists(DeployFailure.shouldFileIssue),
+            failure.exists(_.userMessage.startsWith("The package is missing metadata")),
+          )
+        }
+      }
+    },
     test("work with Classic") {
       withDeploy { (deployWebJar, _, classic) =>
         deployWebJar.deploy(classic, "swagger-ui", "v5.15.1").runCollect.map { output =>

@@ -34,11 +34,17 @@ case class DeployWebJarLive[Env](mavenCentralWebJars: MavenCentralWebJars, maven
       case _: FileNotFoundException => ZIO.succeed(false)
     }
 
+  /** An empty version would otherwise reach Maven Central and fail there with
+   *  an unclassified error that the deploy UI reports as a transient outage. */
+  private def nonEmptyReleaseVersion(deployable: Deployable, maybeReleaseVersion: Option[String], packageInfo: PackageInfo): IO[MissingMetadataException, MavenCentral.Version] =
+    val releaseVersion = deployable.releaseVersion(maybeReleaseVersion, packageInfo)
+    ZIO.fail(MissingMetadataException(packageInfo.toString, Seq("version"))).when(releaseVersion.toString.trim.isEmpty).as(releaseVersion)
+
   override def preflight(deployable: Deployable, nameOrUrlish: String, upstreamVersion: String): ZIO[Scope & Redis & MavenCentralRepo, Throwable, DeploymentPreflight] =
     defer:
       val packageInfo = deployable.info(nameOrUrlish, upstreamVersion).run
       val artifactId = deployable.artifactId(nameOrUrlish).run
-      val releaseVersion = deployable.releaseVersion(None, packageInfo)
+      val releaseVersion = nonEmptyReleaseVersion(deployable, None, packageInfo).run
       val alreadyDeployed = webJarAlreadyDeployed(deployable.groupId, artifactId, releaseVersion).run
       val licenses =
         if alreadyDeployed then Set.empty[License]
@@ -68,7 +74,7 @@ case class DeployWebJarLive[Env](mavenCentralWebJars: MavenCentralWebJars, maven
         )(preflight => ZIO.succeed(preflight.packageInfo)).run
         val groupId = deployable.groupId
         val artifactId = deployable.artifactId(nameOrUrlish).run
-        val releaseVersion = deployable.releaseVersion(maybeReleaseVersion, packageInfo)
+        val releaseVersion = nonEmptyReleaseVersion(deployable, maybeReleaseVersion, packageInfo).run
         val gav = MavenCentral.GroupArtifactVersion(groupId, artifactId, releaseVersion)
 
         // Each stage announces itself BEFORE running its work, so a
