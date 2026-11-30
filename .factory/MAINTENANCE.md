@@ -33,10 +33,12 @@ use `gh api` REST calls. If a merge is denied anyway, don't retry it another way
 `needs-human` label (the `claude/factory-sync` PR stays unlabeled, as above), say so in the report,
 and go on with the rest of the run. A denied merge doesn't end the run; steps 8 and 9 still apply.
 
-Branches: a cloud routine session names one branch for its work (`claude/<name>-<id>`), which holds
-the rolling PR. The routine's saved prompt also allows pushing the other `claude/` branches this
-Skill names for a separate PR in this repository (step 9's `claude/issue-<n>`, an alignment PR
-labeled `needs-human`), so open those PRs as the steps say. Push no other branch.
+Branches: a cloud routine session names one branch for its work (`claude/<name>-<id>`), and each
+run gets a new one. The routine's saved prompt also allows pushing to the open rolling PR's head
+branch when it is a `claude/` branch (an earlier run's assigned branch), so add this run's commits
+there rather than opening a second rolling PR, and to the other `claude/` branches this Skill names
+for a separate PR in this repository (step 9's `claude/issue-<n>`, an alignment PR labeled
+`needs-human`), so open those PRs as the steps say. Push no other branch.
 
 The run isn't finished until the Maintenance Routine's step 8 ("Improve the factory") is done:
 every finding it lists needs a link to the PR or issue you opened or updated for it in another
