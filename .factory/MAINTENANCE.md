@@ -16,7 +16,9 @@ the default branch, so this run uses the synced files. It changes only factory-o
 merges; the daily factory sync opens them without merging. Don't edit it, and you don't need to read
 its diff: to see which files it changes, list only their names (`gh api
 'repos/{owner}/{repo}/pulls/<n>/files' --jq '.[].filename'`), because the patches of `sbta` and
-`sbta.bat` run to tens of thousands of characters. If its CI failed, or it
+`sbta.bat` run to tens of thousands of characters. If its CI failed, re-run the failed jobs once
+(`gh api -X POST 'repos/{owner}/{repo}/actions/runs/<id>/rerun-failed-jobs'`): it changes only
+factory-owned files, so a failure is usually the build's network. If it fails again, or it
 has no checks, add the `needs-human` label, say so in the report, and continue without it. Those
 are the only reasons to label it: a `needs-human` label on it with passing CI only means an earlier
 run couldn't merge it, so remove the label and merge. If this run can't merge it either (no merge
