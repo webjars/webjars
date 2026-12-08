@@ -14,3 +14,6 @@
 /.claude/scheduled_tasks.lock
 /.kiro/settings/lsp.json
 /.kiro/skills/
+
+# sibling checkouts used from source (sbt-local-deps): a developer's own, never committed
+/.local-deps

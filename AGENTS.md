@@ -18,6 +18,7 @@
 
 ## Project facts
 
+- zio-git and zio-mavencentral can come from their checkouts (`../../zio-git`, `../../zio-mavencentral`): list them in the gitignored `.local-deps` (sbt-local-deps), and the build uses their source instead of the releases.
 - Validation: `Test / compile`, `testFull`, then `stage` (one `sbt-task` call each; the chained `Test / compile; testFull; stage` was rejected as unparseable by `sbt-task`).
 - Tests need Docker (Testcontainers; see "Docker for tests" in `zen-of-projects`) and `GITHUB_TOKEN`, plus unrestricted access to github.com and the Classic WebJar sources. In cloud sessions without these, `ClassicSpec`, `GitHubSpec`, `DeployWebJarSpec`, `WebJarCreatorSpec` and `DeploySpec` fail with 401/403/"Classic WebJar ... does not support this"; CI is the authority.
 

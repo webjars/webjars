@@ -2,28 +2,12 @@ name := "webjars"
 
 scalaVersion := "3.10.1"
 
-// --- Local library co-development -------------------------------------------
-// `-Dlocal` swaps published artifacts for source checkouts under `../../` when
-// present, e.g. `./sbta -Dlocal test`. This mirrors the pattern in
-// ../../toolbook/build.sbt while keeping this single-module build flat.
-// Normal and CI builds use the published artifacts declared below.
-val zioGitDir                = file("../../zio-git")
-val zioMavenCentralDir       = file("../../zio-mavencentral")
-val useLocalSubprojects      = sys.props.get("local").isDefined
-val zioGitLocal              = useLocalSubprojects && zioGitDir.exists()
-val zioMavenCentralLocal     = useLocalSubprojects && zioMavenCentralDir.exists()
-
-// Source dependencies wired onto the root project below only under `-Dlocal`.
-val localSubprojectDeps: Seq[ClasspathDep[ProjectReference]] =
-  (if (zioGitLocal) Seq(RootProject(zioGitDir): ClasspathDep[ProjectReference]) else Seq.empty) ++
-    (if (zioMavenCentralLocal) Seq(RootProject(zioMavenCentralDir): ClasspathDep[ProjectReference]) else Seq.empty)
-
-// Published artifacts are used only when their local checkout is not active,
-// so source projects and published jars never both land on the classpath.
-libraryDependencies ++=
-  (if (zioGitLocal) Seq.empty else Seq("com.jamesward" %% "zio-git" % "0.0.3")) ++
-  (if (zioMavenCentralLocal) Seq.empty
-   else Seq("com.jamesward" %% "zio-mavencentral" % "0.19.0"))
+// To build against a zio-git or zio-mavencentral checkout (../../zio-git, ../../zio-mavencentral) instead of its release,
+// list it in the gitignored .local-deps (sbt-local-deps).
+libraryDependencies ++= Seq(
+  "com.jamesward" %% "zio-git"          % "0.0.3",
+  "com.jamesward" %% "zio-mavencentral" % "0.19.0",
+)
 
 // Lock down the primary launcher so `bin/webjars` keeps booting the server
 // `Main` even though we now ship a second main class. sbt-native-packager
@@ -100,14 +84,7 @@ Compile / doc / sources := Seq.empty
 
 Test / mainClass := Some("webjars.WebJarsTestApp")
 
-// Explicit root project so we can attach optional local source dependencies
-// under `-Dlocal` (a bare build.sbt can't call `.dependsOn`). Under sbt 2.0,
-// the bare settings above are applied to every subproject, so this root still
-// picks them all up and the build stays flat. Published artifacts are used for
-// any local checkout that is absent.
-lazy val root = (project in file("."))
-  .enablePlugins(JavaAppPackaging)
-  .dependsOn(localSubprojectDeps *)
+enablePlugins(JavaAppPackaging)
 
 skillsJarsOutputDir := Some(file(".kiro/skills"))
 

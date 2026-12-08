@@ -10,3 +10,5 @@ addSbtPlugin("com.skillsjars" % "skillsjars-sbt-plugin" % "0.1.0")
 
 
 addSbtPlugin("com.jamesward" % "sbt-tdepver" % "0.0.1")
+// sibling checkouts listed in a gitignored .local-deps instead of their releases
+addSbtPlugin("com.jamesward" % "sbt-local-deps" % "0.0.1")
