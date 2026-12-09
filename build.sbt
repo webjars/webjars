@@ -5,8 +5,8 @@ scalaVersion := "3.10.1"
 // To build against a zio-git or zio-mavencentral checkout (../../zio-git, ../../zio-mavencentral) instead of its release,
 // list it in the gitignored .local-deps (sbt-local-deps).
 libraryDependencies ++= Seq(
-  "com.jamesward" %% "zio-git"          % "0.0.3",
-  "com.jamesward" %% "zio-mavencentral" % "0.19.0",
+  "com.jamesward" %% "zio-git"          % "0.0.4",
+  "com.jamesward" %% "zio-mavencentral" % "0.20.0",
 )
 
 // Lock down the primary launcher so `bin/webjars` keeps booting the server
@@ -18,7 +18,7 @@ Compile / mainClass := Some("webjars.Main")
 val zioStreamsCompressVersion = "3.0.1"
 
 libraryDependencies ++= Seq(
-  "dev.zio" %% "zio-config-typesafe"          % "4.1.2",
+  "dev.zio" %% "zio-config-typesafe"          % "4.1.3",
   "dev.zio" %% "zio-logging-slf4j2-bridge"    % "2.5.5",
   "dev.zio" %% "zio-redis"                    % "1.3.3",
   "dev.zio" %% "zio-cache"                    % "0.4.1",
@@ -46,7 +46,7 @@ libraryDependencies ++= Seq(
   "com.dimafeng" %% "testcontainers-scala-core" % "0.44.1" % Test,
   "rocks.earlyeffect" %% "chekhov-zio-test"   % "0.1.3" % Test,
 
-  "com.jamesward" % "skills" % "0.0.30" % Skills,
+  "com.jamesward" % "skills" % "0.0.31" % Skills,
 )
 
 fork := true
