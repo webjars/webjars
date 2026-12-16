@@ -15,7 +15,7 @@ libraryDependencies ++= Seq(
 // discovered main classes — we don't need a custom mapping for it.
 Compile / mainClass := Some("webjars.Main")
 
-val zioStreamsCompressVersion = "3.0.1"
+val zioStreamsCompressVersion = "3.0.2"
 
 libraryDependencies ++= Seq(
   "dev.zio" %% "zio-config-typesafe"          % "4.1.3",
@@ -46,7 +46,7 @@ libraryDependencies ++= Seq(
   "com.dimafeng" %% "testcontainers-scala-core" % "0.44.1" % Test,
   "rocks.earlyeffect" %% "chekhov-zio-test"   % "0.1.3" % Test,
 
-  "com.jamesward" % "skills" % "0.0.31" % Skills,
+  "com.jamesward" % "skills" % "0.0.33" % Skills,
 )
 
 fork := true
