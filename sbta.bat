@@ -20,7 +20,7 @@ set _JAVA_OPTS=
 
 set init_sbt_version=2.1.2
 rem sbta: the launcher jar this script runs (instead of sbt-launch), from its GitHub release
-set sbta_version=0.0.11
+set sbta_version=0.0.13
 set sbt_default_mem=1024
 set default_sbt_opts=
 set default_java_opts=-Dfile.encoding=UTF-8
