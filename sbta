@@ -3,7 +3,7 @@
 set +e
 declare builtin_sbt_version="2.1.1"
 # sbta: the launcher jar this script runs (instead of sbt-launch), from its GitHub release
-declare sbta_version="0.0.13"
+declare sbta_version="0.0.14"
 declare sbta_releases="https://github.com/jamesward/sbta/releases/download"
 declare sbta_no_notice=
 declare -a residual_args
@@ -35,7 +35,7 @@ declare -a shutdownall
 declare -a original_args
 declare java_cmd=java
 declare java_version
-declare init_sbt_version=2.1.2
+declare init_sbt_version=2.1.4
 declare sbt_default_mem=1024
 declare -r default_sbt_opts=""
 declare -r default_java_opts="-Dfile.encoding=UTF-8"
@@ -46,7 +46,7 @@ declare use_sbtn=
 declare use_jvm_client=
 declare no_server=
 declare sbtn_command="$SBTN_CMD"
-declare sbtn_version="2.1.2"
+declare sbtn_version="2.1.4"
 declare use_colors=1
 declare is_this_dir_sbt=""
 declare hide_jdk_warnings=1
@@ -154,14 +154,32 @@ jar_url () {
   echo "$repo_base/v$1/sbta-$1.jar"
 }
 
+# The User-Agent sent when downloading, e.g. "sbt-runner/2.1 (+https://www.scala-sbt.org/) curl",
+# overridden by SBT_HTTP_AGENT.
+# See https://central.sonatype.org/faq/429-tooling-provider/#identify-your-tool-in-the-user-agent
+user_agent () {
+  if [[ -n "$SBT_HTTP_AGENT" ]]; then
+    echo "$SBT_HTTP_AGENT"
+  else
+    local v="$init_sbt_version"
+    if [[ "$v" == "_to_be_replaced" ]] || [[ "$v" == "" ]]; then
+      v="$builtin_sbt_version"
+    fi
+    if [[ "$v" =~ ^([0-9]+)\.([0-9]+) ]]; then
+      v="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+    fi
+    echo "sbt-runner/$v (+https://www.scala-sbt.org/) $1"
+  fi
+}
+
 download_url () {
   local url="$1"
   local jar="$2"
   mkdir -p $(dirname "$jar") && {
     if command -v curl > /dev/null; then
-      curl --fail --silent -L "$url" --output "$jar"
+      curl --fail --silent -L -A "$(user_agent curl)" "$url" --output "$jar"
     elif command -v wget > /dev/null; then
-      wget --quiet -O "$jar" "$url"
+      wget --quiet --user-agent="$(user_agent wget)" -O "$jar" "$url"
     else
       echoerr "failed to download $url: Neither curl nor wget is available"
       exit 2
