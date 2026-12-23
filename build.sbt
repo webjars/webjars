@@ -6,7 +6,7 @@ scalaVersion := "3.10.1"
 // list it in the gitignored .local-deps (sbt-local-deps).
 libraryDependencies ++= Seq(
   "com.jamesward" %% "zio-git"          % "0.0.4",
-  "com.jamesward" %% "zio-mavencentral" % "0.20.0",
+  "com.jamesward" %% "zio-mavencentral" % "0.21.0",
 )
 
 // Lock down the primary launcher so `bin/webjars` keeps booting the server
@@ -46,7 +46,7 @@ libraryDependencies ++= Seq(
   "com.dimafeng" %% "testcontainers-scala-core" % "0.44.1" % Test,
   "rocks.earlyeffect" %% "chekhov-zio-test"   % "0.1.3" % Test,
 
-  "com.jamesward" % "skills" % "0.0.33" % Skills,
+  "com.jamesward" % "skills" % "0.0.34" % Skills,
 )
 
 fork := true
