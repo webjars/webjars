@@ -10,7 +10,11 @@
     },
     "skills": {
       "type": "http",
-      "url": "https://www.skillsjars.com/mcp?skill=com.jamesward:skills"
+      "url": "https://mcp.jamesward.com/"
+    },
+    "heroku-ops": {
+      "type": "http",
+      "url": "https://jw-heroku-ops-bd1ee276f8be.herokuapp.com/mcp"
     }
   }
 }
