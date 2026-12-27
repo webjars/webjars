@@ -1,6 +1,7 @@
 {
   "enabledMcpjsonServers": [
     "sbta",
-    "skills"
+    "skills",
+    "heroku-ops"
   ]
 }
