@@ -4,7 +4,7 @@ import com.jamesward.zio_mavencentral.MavenCentral
 import com.jamesward.zio_mavencentral.MavenCentral.MavenCentralRepo
 import webjars.config.AppConfig
 import webjars.models.{WebJar, WebJarVersion}
-import webjars.utils.MavenCentralWebJars.NumFilesOutcome
+import webjars.utils.MavenCentralWebJars.{ArtifactNotFound, NumFilesOutcome}
 import zio.*
 import zio.direct.*
 import zio.http.Client
@@ -16,7 +16,7 @@ import scala.xml.Elem
 
 trait MavenCentralWebJars:
   def fetchPom(gav: MavenCentral.GroupArtifactVersion): ZIO[MavenCentralRepo, Throwable, Elem]
-  private[utils] def refreshGroup(groupId: MavenCentral.GroupId, updateNumFiles: Boolean = true): ZIO[Client & Redis & MavenCentralRepo, Throwable, Set[MavenCentral.ArtifactId]]
+  private[webjars] def refreshGroup(groupId: MavenCentral.GroupId, updateNumFiles: Boolean = true): ZIO[Client & Redis & MavenCentralRepo, Throwable, Set[MavenCentral.ArtifactId]]
   /** Backfill pass: walks every cached artifact in `groupId`, finds
    *  versions whose `numFiles` is still `None`, and re-attempts the
    *  file-service call. Designed to repair the historical leak where
@@ -134,14 +134,15 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
         ZIO.succeed:
           PomMeta("jar", gav.artifactId.toString, s"https://github.com/webjars/${gav.artifactId}")
 
-  private def fetchVersions(groupId: MavenCentral.GroupId, artifactId: MavenCentral.ArtifactId): ZIO[MavenCentralRepo, Throwable, MavenCentral.WithCacheInfo[Seq[MavenCentral.Version]]] =
+  // `protected` (not private) so tests can stub Maven Central, like `fetchPom`.
+  protected def fetchVersions(groupId: MavenCentral.GroupId, artifactId: MavenCentral.ArtifactId): ZIO[MavenCentralRepo, Throwable, MavenCentral.WithCacheInfo[Seq[MavenCentral.Version]]] =
     MavenCentral.searchVersions(groupId, artifactId)
       .mapError {
-        case _: MavenCentral.GroupIdOrArtifactIdNotFoundError => Throwable("groupId or artifactId not found")
+        case _: MavenCentral.GroupIdOrArtifactIdNotFoundError => ArtifactNotFound(MavenCentral.GroupArtifact(groupId, artifactId))
         case t: Throwable => t
       }
 
-  private def fetchArtifactIds(groupId: MavenCentral.GroupId): ZIO[MavenCentralRepo, Throwable, MavenCentral.WithCacheInfo[Seq[MavenCentral.ArtifactId]]] =
+  protected def fetchArtifactIds(groupId: MavenCentral.GroupId): ZIO[MavenCentralRepo, Throwable, MavenCentral.WithCacheInfo[Seq[MavenCentral.ArtifactId]]] =
     MavenCentral.searchArtifacts(groupId).mapBoth({
       case _: MavenCentral.GroupIdNotFoundError => Throwable("groupId not found")
       case t: Throwable => t
@@ -231,7 +232,9 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
               .flatMap(applyNumFilesOutcomes(gav.noVersion, _))
           .unit.run
 
-      refresh.tapError(error => ZIO.logError(s"Error refreshing artifact $groupId:$artifactId: ${error.getMessage}"))
+      refresh.tapError:
+        case notFound: ArtifactNotFound => ZIO.logInfo(notFound.getMessage)
+        case error => ZIO.logError(s"Error refreshing artifact $groupId:$artifactId: ${error.getMessage}")
     }
 
   private def fetchNumFiles(gav: MavenCentral.GroupArtifactVersion, pendingVersions: Set[String]): ZIO[Scope, Nothing, NumFilesOutcome] =
@@ -267,7 +270,7 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
   // the dominant source of 429-storms (one HEAD per artifact × every cycle).
   // Detecting version changes for already-cached artifacts is a separate
   // problem we'll solve later (likely demand-driven or via a feed).
-  private[utils] def refreshGroup(groupId: MavenCentral.GroupId, updateNumFiles: Boolean = true): ZIO[Client & Redis & MavenCentralRepo, Throwable, Set[MavenCentral.ArtifactId]] =
+  private[webjars] def refreshGroup(groupId: MavenCentral.GroupId, updateNumFiles: Boolean = true): ZIO[Client & Redis & MavenCentralRepo, Throwable, Set[MavenCentral.ArtifactId]] =
     ZIO.logInfo(s"Refreshing groupId: $groupId with updateNumFiles: $updateNumFiles") *>
     ZIO.scoped:
       defer:
@@ -285,11 +288,13 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
         ).run
         // On success → return the id (counted as refreshed). On failure →
         // tombstone the id so the next cycle skips it, and return None.
+        // `refreshArtifact` has already logged the failure.
         val refreshed = ZIO.foreachPar(missingArtifacts.toSeq): artifactId =>
           refreshArtifact(groupId, artifactId, Seq.empty, updateNumFiles)
             .as(Option(artifactId))
-            .catchAll: _ =>
-              WebJarsCache.addTombstone(groupId, artifactId).ignoreLogged.as(None)
+            .catchAll:
+              case _: ArtifactNotFound => WebJarsCache.addNotFoundTombstone(groupId, artifactId).ignoreLogged.as(None)
+              case _                   => WebJarsCache.addTombstone(groupId, artifactId).ignoreLogged.as(None)
         .withParallelism(5).map(_.flatten.toSet).run
         ZIO.logInfo(s"Refresh done for $groupId: ${refreshed.size} new artifacts written, ${missingArtifacts.size - refreshed.size} tombstoned").run
         refreshed
@@ -481,6 +486,10 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
         updated.map(_.versions).getOrElse(List.empty)
 
 object MavenCentralWebJars:
+  /** Maven Central has no `maven-metadata.xml` for the artifact: an
+   *  expected outcome for broken publishes, not an application fault. */
+  case class ArtifactNotFound(ga: MavenCentral.GroupArtifact) extends Exception(s"Artifact not found on Maven Central: $ga")
+
   /** Result of asking the file-service for one version's file count. */
   enum NumFilesOutcome:
     case Counted(version: String, numFiles: Int)

@@ -430,6 +430,46 @@ object MavenCentralWebJarsSpec extends ZIOSpecDefault:
       )
     },
 
+    test("refreshGroup logs not-found artifacts below ERROR and tombstones them for longer than other failures") {
+      val groupId = groupFor("refresh-not-found")
+      val gone    = MavenCentral.ArtifactId("gone")
+      val broken  = MavenCentral.ArtifactId("broken")
+
+      def stubbedMC(callsRef: Ref[Vector[MavenCentral.GroupArtifactVersion]]) = new MavenCentralWebJarsLive(
+        TestInfrastructure.testConfig,
+        FakeFileService(callsRef),
+        new AllDeployables:
+          def fromGroupId(g: MavenCentral.GroupId)  = None
+          def fromName(n: String)                   = None
+          def groupIds(): Set[MavenCentral.GroupId] = Set(groupId)
+        ,
+        TestInfrastructure.noopSearchIndex,
+        TestInfrastructure.noopPopularRanking,
+      ):
+        override protected def fetchArtifactIds(g: MavenCentral.GroupId) =
+          ZIO.succeed(MavenCentral.WithCacheInfo(Seq(gone, broken), None, None, None))
+        override protected def fetchVersions(g: MavenCentral.GroupId, a: MavenCentral.ArtifactId) =
+          if a == gone then ZIO.fail(MavenCentralWebJars.ArtifactNotFound(MavenCentral.GroupArtifact(g, a)))
+          else ZIO.fail(RuntimeException("simulated transient failure"))
+
+      for
+        callsRef   <- Ref.make(Vector.empty[MavenCentral.GroupArtifactVersion])
+        refreshed  <- stubbedMC(callsRef).refreshGroup(groupId, updateNumFiles = false)
+        tombstones <- WebJarsCache.getTombstones(groupId)
+        notFound   <- ZIO.serviceWithZIO[Redis](_.sMembers(WebJarsCache.notFoundTombstoneKey(groupId)).returning[String])
+        ttl        <- ZIO.serviceWithZIO[Redis](_.ttl(WebJarsCache.notFoundTombstoneKey(groupId)))
+        logs       <- ZTestLogger.logOutput
+        errorLogs   = logs.filter(_.logLevel == LogLevel.Error).map(_.message())
+      yield assertTrue(
+        refreshed.isEmpty,
+        tombstones == Set(gone, broken),
+        notFound.toSet == Set("gone"),
+        ttl > 7.days,
+        !errorLogs.exists(_.contains("gone")),
+        errorLogs.exists(_.contains("broken")),
+      )
+    },
+
     test("cleanupCachedArtifacts is idempotent — second run is a no-op") {
       // Ensures running cleanup repeatedly (e.g. if the gate flag's
       // TTL expires) doesn't accidentally delete more than it should.

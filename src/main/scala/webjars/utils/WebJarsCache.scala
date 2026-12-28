@@ -90,9 +90,24 @@ object WebJarsCache:
       redis.sAdd(key, artifactId.toString) *>
         redis.expire(key, tombstoneTtl).unit
 
+  // Artifacts Maven Central lists in the group directory but that have no
+  // `maven-metadata.xml` (e.g. `org.webjars.npm:qn`, whose only version
+  // directory is empty). They are broken publishes that won't recover, so
+  // they get a much longer TTL than the general set. Otherwise each expiry
+  // of the general set re-fetches all of them in one burst.
+  private[webjars] def notFoundTombstoneKey(groupId: MavenCentral.GroupId): String = s"tombstone-notfound:${groupId.toString}"
+  private[webjars] val notFoundTombstoneTtl: Duration = 90.days
+
+  def addNotFoundTombstone(groupId: MavenCentral.GroupId, artifactId: MavenCentral.ArtifactId): ZIO[Redis, Throwable, Unit] =
+    ZIO.serviceWithZIO[Redis]: redis =>
+      val key = notFoundTombstoneKey(groupId)
+      redis.sAdd(key, artifactId.toString) *>
+        redis.expire(key, notFoundTombstoneTtl).unit
+
+  /** Union of the general and not-found tombstone sets. */
   def getTombstones(groupId: MavenCentral.GroupId): ZIO[Redis, Throwable, Set[MavenCentral.ArtifactId]] =
     ZIO.serviceWithZIO[Redis]: redis =>
-      redis.sMembers(tombstoneKey(groupId)).returning[String]
+      redis.sUnion(tombstoneKey(groupId), notFoundTombstoneKey(groupId)).returning[String]
         .map(_.map(MavenCentral.ArtifactId(_)).toSet)
 
   // Version-level tombstones: GAVs where Maven Central's metadata lists
