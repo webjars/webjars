@@ -30,7 +30,9 @@ instead, as the routine's saved prompt allows: `gh api -X PUT 'repos/{owner}/{re
 -f merge_method=squash -f sha=<the head commit's full 40-character sha>`. Don't use `gh pr merge` or
 `gh pr`/`gh issue` subcommands in a cloud session: they use GraphQL, which the GitHub proxy rejects;
 use `gh api` REST calls. Make the merge its own tool call, after a separate call has shown every
-check completed with `success`. Never put it in the same command as the check (`check && merge` or
+check completed with `success` (a job that the workflow's own condition leaves out of pull requests,
+such as a deploy job with `if: github.event_name == 'push'`, completes as `skipped`, which also
+counts). Never put it in the same command as the check (`check && merge` or
 `check; merge`): the merge then runs whatever the checks say, and the classifier denies it as
 "Destructive or Unwanted Actions" (rss2mcp#11, 2026-12-11, chained right after a poll that showed
 the checks still running). If a merge is denied anyway, don't retry it another way and don't add
