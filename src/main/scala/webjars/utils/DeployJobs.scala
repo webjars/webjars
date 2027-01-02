@@ -91,10 +91,25 @@ object DeployJobs:
 
             deployStream.runForeach(msg => publish(job, msg)).run
 
-      work.foldZIO(
-        e => handleFailure(job, deployKey, e),
+      // Whatever happens, the job ends: subscribers wait for that, and its key
+      // is only free for another attempt once it's cleaned up.
+      work.foldCauseZIO(
+        _.failureOrCause.fold(handleFailure(job, deployKey, _), handleDefect(job, deployKey, _)),
         _ => handleSuccess(deployKey),
-      ) *> finishJob(job) *> scheduleCleanup(key, job)
+      )
+        .catchAllCause(ZIO.logErrorCause(s"deploy bookkeeping died ${describe(deployKey)}", _))
+        .ensuring(finishJob(job) *> scheduleCleanup(key, job))
+
+    private def describe(deployKey: DeployFailureTracker.DeployKey): String =
+      s"groupId=${deployKey.groupId} name=${deployKey.nameOrUrlish} version=${deployKey.version}"
+
+    /** A bug in this app rather than a [[DeployFailure]]: logged, with the
+     *  same kind of message for the user as any other failure. */
+    private def handleDefect(job: Job, deployKey: DeployFailureTracker.DeployKey, cause: Cause[Nothing]): UIO[Unit] =
+      val failure = DeployFailure.Systemic(cause.squash)
+      ZIO.logErrorCause(s"deploy died ${describe(deployKey)}", cause) *>
+        publish(job, failure.userMessage) *>
+        publish(job, s"[deploy-failure:${DeployFailure.tag(failure)}]")
 
     /** Failure path: publish the error message, the classification tag,
      *  and (for Systemic failures) the URL of the GitHub tracking issue
@@ -102,12 +117,9 @@ object DeployJobs:
      *  `trackerTimeout` so a slow GitHub never drags the SSE stream. */
     private def handleFailure(job: Job, deployKey: DeployFailureTracker.DeployKey, e: Throwable): URIO[Redis, Unit] =
       val failure = DeployFailure.classify(e)
-      val logMessage = s"deploy failed groupId=${deployKey.groupId} name=${deployKey.nameOrUrlish} version=${deployKey.version} category=${DeployFailure.tag(failure)}"
-      val logCause = failure match
-        case _: DeployFailure.Systemic => ZIO.logErrorCause(logMessage, Cause.fail(e))
-        case _                         => ZIO.logWarningCause(logMessage, Cause.fail(e))
+      val logMessage = s"deploy failed ${describe(deployKey)} category=${DeployFailure.tag(failure)}"
 
-      logCause *>
+      FailureLog.log(logMessage, Cause.fail(e)) *>
         publish(job, failure.userMessage) *>
         publish(job, s"[deploy-failure:${DeployFailure.tag(failure)}]") *>
         defer:

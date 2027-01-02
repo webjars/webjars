@@ -430,6 +430,38 @@ object MavenCentralWebJarsSpec extends ZIOSpecDefault:
       )
     },
 
+    test("refreshAll logs a failed group: an ERROR with its cause, or a WARN when Maven Central is throttling") {
+      def errorsAfter(name: String, failure: Throwable) =
+        val groupId = groupFor(name)
+        for
+          callsRef <- Ref.make(Vector.empty[MavenCentral.GroupArtifactVersion])
+          mc        = new MavenCentralWebJarsLive(
+                        TestInfrastructure.testConfig,
+                        FakeFileService(callsRef),
+                        new AllDeployables:
+                          def fromGroupId(g: MavenCentral.GroupId)  = None
+                          def fromName(n: String)                   = None
+                          def groupIds(): Set[MavenCentral.GroupId] = Set(groupId)
+                        ,
+                        TestInfrastructure.noopSearchIndex,
+                        TestInfrastructure.noopPopularRanking,
+                      ):
+                        override protected def fetchArtifactIds(g: MavenCentral.GroupId) = ZIO.fail(failure)
+          _        <- mc.refreshAll(Set(groupId))
+          logs     <- ZTestLogger.logOutput
+        yield logs.filter(_.message() == s"Refreshing $groupId failed").map(e => e.logLevel -> e.cause.failureOption)
+
+      val bug       = NullPointerException("bug")
+      val throttled = MavenCentral.TemporaryServerError(zio.http.Response.status(zio.http.Status.TooManyRequests))
+      for
+        broken <- errorsAfter("refresh-all-bug", bug)
+        busy   <- errorsAfter("refresh-all-throttled", throttled)
+      yield assertTrue(
+        broken == Chunk(LogLevel.Error -> Some(bug)),
+        busy == Chunk(LogLevel.Warning -> Some(throttled)),
+      )
+    },
+
     test("refreshGroup logs not-found artifacts below ERROR and tombstones them for longer than other failures") {
       val groupId = groupFor("refresh-not-found")
       val gone    = MavenCentral.ArtifactId("gone")

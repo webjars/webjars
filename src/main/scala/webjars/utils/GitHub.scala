@@ -156,7 +156,7 @@ case class GitHubLive(client: Client, config: AppConfig, cache: Cache) extends G
     allPages(s"repos/$repo/tags") { response =>
       defer:
         val body = response.body.asString.run
-        val tags = ZIO.fromEither(body.fromJson[List[Json]].left.map(new Exception(_))).run
+        val tags = ZIO.fromEither(body.fromJson[List[Json]].left.map(RuntimeException(_))).run
         tags.flatMap(_.asObject.flatMap(_.get("name")).flatMap(_.asString)).toSet
     }
 
@@ -209,12 +209,14 @@ case class GitHubLive(client: Client, config: AppConfig, cache: Cache) extends G
                 // than failing — caller decides whether to surface a
                 // LicenseNotFoundException.
                 None
-              case _ =>
+              case status =>
                 // Any other status (rate limit, auth issue, transient
                 // 5xx) is recoverable: log and treat as "couldn't
                 // determine". A real fix is for someone to look at the
                 // deploy-failure issue and either retry or pin a
                 // license.
+                val body = response.body.asString.run
+                FailureLog.log(s"GitHub license lookup failed for ${request.url.encode}", Cause.fail(ServerError(body.take(500), status.code))).run
                 None
     }
 
@@ -241,7 +243,7 @@ case class GitHubLive(client: Client, config: AppConfig, cache: Cache) extends G
       response.status match
         case Status.Ok =>
           val body = response.body.asString.run
-          val issues = ZIO.fromEither(body.fromJson[List[Json]].left.map(new Exception(_))).run
+          val issues = ZIO.fromEither(body.fromJson[List[Json]].left.map(RuntimeException(_))).run
           // Iterate, find the first issue whose title matches exactly. Use
           // `view` to keep this lazy in case the listing is large. We
           // intentionally do NOT match by GAV substring — caller-supplied
@@ -278,14 +280,14 @@ case class GitHubLive(client: Client, config: AppConfig, cache: Cache) extends G
       response.status match
         case Status.Created =>
           val respBody = response.body.asString.run
-          val json = ZIO.fromEither(respBody.fromJson[Json].left.map(new Exception(_))).run
+          val json = ZIO.fromEither(respBody.fromJson[Json].left.map(RuntimeException(_))).run
           val maybeIssue = for
             obj    <- json.asObject
             num    <- obj.get("number").flatMap(_.asNumber).map(_.value.intValue)
             urlStr <- obj.get("html_url").flatMap(_.asString)
             url    <- URL.parseOption(urlStr)
           yield GitHub.Issue(num, url)
-          ZIO.fromOption(maybeIssue).orElseFail(new Exception(s"Could not parse created-issue response: $respBody")).run
+          ZIO.fromOption(maybeIssue).orElseFail(RuntimeException(s"Could not parse created-issue response: $respBody")).run
         case _ =>
           val errBody = response.body.asString.run
           ZIO.fail(ServerError(errBody, response.status.code)).run

@@ -234,7 +234,7 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
 
       refresh.tapError:
         case notFound: ArtifactNotFound => ZIO.logInfo(notFound.getMessage)
-        case error => ZIO.logError(s"Error refreshing artifact $groupId:$artifactId: ${error.getMessage}")
+        case error => FailureLog.log(s"Error refreshing artifact $groupId:$artifactId", Cause.fail(error))
     }
 
   private def fetchNumFiles(gav: MavenCentral.GroupArtifactVersion, pendingVersions: Set[String]): ZIO[Scope, Nothing, NumFilesOutcome] =
@@ -322,32 +322,38 @@ case class MavenCentralWebJarsLive(config: AppConfig, webJarsFileService: WebJar
             val refreshAndCheck = defer:
               val existing         = WebJarsCache.getArtifact(ga).run
               val existingVersions = existing.map(_.versions).getOrElse(List.empty)
-              refreshArtifact(gid, aid, existingVersions, updateNumFiles = true).run
-              val updated          = WebJarsCache.getArtifact(ga).run
-              // Resolve only once the file-service can count the jar;
-              // until then the version stays protected from ghost
-              // tombstoning (see `fetchNumFiles`).
-              val updatedNumbers   = updated.map(_.versions.filter(_.numFiles.isDefined).map(_.number).toSet).getOrElse(Set.empty)
-              ZIO.foreachDiscard(entries): p =>
-                if updatedNumbers.contains(p.version.toString) then
-                  WebJarsCache.removePendingDeploy(p) *>
-                    ZIO.logInfo(s"Pending deploy resolved: $gid:$aid:${p.version}")
-                else
-                  ZIO.logInfo(s"Pending deploy still waiting (not yet on MC): $gid:$aid:${p.version}")
-              .run
-            refreshAndCheck.tapErrorCause(c => ZIO.logErrorCause(s"refreshPendingDeploys failed for $gid:$aid", c)).ignore
+              // A failed refresh is already logged; the entries stay queued for the next cycle.
+              val refreshed        = refreshArtifact(gid, aid, existingVersions, updateNumFiles = true).isSuccess.run
+              if refreshed then
+                val updated          = WebJarsCache.getArtifact(ga).run
+                // Resolve only once the file-service can count the jar;
+                // until then the version stays protected from ghost
+                // tombstoning (see `fetchNumFiles`).
+                val updatedNumbers   = updated.map(_.versions.filter(_.numFiles.isDefined).map(_.number).toSet).getOrElse(Set.empty)
+                ZIO.foreachDiscard(entries): p =>
+                  if updatedNumbers.contains(p.version.toString) then
+                    WebJarsCache.removePendingDeploy(p) *>
+                      ZIO.logInfo(s"Pending deploy resolved: $gid:$aid:${p.version}")
+                  else
+                    ZIO.logInfo(s"Pending deploy still waiting (not yet on MC): $gid:$aid:${p.version}")
+                .run
+            logFailure(s"refreshPendingDeploys failed for $gid:$aid")(refreshAndCheck)
           }.withParallelism(3).run
 
+  /** Each step of a refresh cycle is best-effort: the next cycle retries it. */
+  private def logFailure[R](message: String)(step: ZIO[R, Throwable, Any]): URIO[R, Unit] =
+    step.unit.catchAllCause(FailureLog.log(message, _))
+
   def refreshAll(groupIds: Set[MavenCentral.GroupId]): ZIO[Client & Redis & MavenCentralRepo, Nothing, Unit] =
-    ZIO.foreachDiscard(groupIds)(groupId => refreshGroup(groupId).ignoreLogged) *>
-      refreshPendingDeploys().ignoreLogged *>
+    ZIO.foreachDiscard(groupIds)(groupId => logFailure(s"Refreshing $groupId failed")(refreshGroup(groupId))) *>
+      logFailure("Refreshing pending deploys failed")(refreshPendingDeploys()) *>
       // Backfill numFiles that were never filled — e.g. fetched when the
       // file-service was down, lost to a process restart before the old
       // `forkDaemon` completed, or originally written by a prior version
       // of this code. Runs every refresh cycle. No-op for fully-populated
       // groups; bounded by `versionsToBackfill × file-service-call-time
       // / 5`.
-      ZIO.foreachDiscard(groupIds)(groupId => refreshMissingNumFiles(groupId).ignoreLogged) *>
+      ZIO.foreachDiscard(groupIds)(groupId => logFailure(s"Backfilling numFiles of $groupId failed")(refreshMissingNumFiles(groupId))) *>
       // Aggregate-cache rebuilds: both `searchIndex` (powers /search,
       // /all, /list/:groupId) and `popularRanking` (powers / and
       // /popular) hold in-memory snapshots derived from WebJarsCache. We

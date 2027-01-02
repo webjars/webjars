@@ -34,7 +34,7 @@ case class WebJarsFileServiceLive(client: Client, config: AppConfig) extends Web
       response.status match
         case Status.Ok =>
           val body = response.body.asString.run
-          ZIO.fromEither(body.fromJson[List[String]].left.map(new Exception(_))).run
+          ZIO.fromEither(body.fromJson[List[String]].left.map(e => RuntimeException(s"Could not parse the file list from ${url.encode}: $e"))).run
         case Status.NotFound =>
           val body = response.body.asString.run
           ZIO.fail(new WebJarsFileService.WebJarNotFoundException(s"Could not get ${url.encode} - $body")).run
@@ -47,7 +47,7 @@ case class WebJarsFileServiceLive(client: Client, config: AppConfig) extends Web
           ZIO.fail(new WebJarsFileService.WebJarUnprocessableException(s"Could not process ${url.encode} (corrupt jar) - $body")).run
         case _ =>
           val body = response.body.asString.run
-          ZIO.fail(new Exception(s"Error fetching ${url.encode} : $body")).run
+          ZIO.fail(ServerError(s"Error fetching ${url.encode} : $body", response.status.code)).run
 
   def getNumFiles(gav: MavenCentral.GroupArtifactVersion): ZIO[Scope, Throwable, Int] =
     defer:
@@ -65,7 +65,7 @@ case class WebJarsFileServiceLive(client: Client, config: AppConfig) extends Web
           ZIO.fail(new WebJarsFileService.WebJarUnprocessableException(s"Could not process ${url.encode} (corrupt jar) - $body")).run
         case _ =>
           val body = response.body.asString.run
-          ZIO.fail(new Exception(s"Error fetching ${url.encode} : $body")).run
+          ZIO.fail(ServerError(s"Error fetching ${url.encode} : $body", response.status.code)).run
 
 object WebJarsFileService:
 

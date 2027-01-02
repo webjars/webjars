@@ -79,7 +79,7 @@ case class NPMLive(client: Client, git: Git, gitHub: GitHub, maven: Maven, semVe
         response.status match
           case Status.Ok =>
             val body = response.body.asString.run
-            val json = ZIO.fromEither(body.fromJson[Json].left.map(new Exception(_))).run
+            val json = ZIO.fromEither(body.fromJson[Json].left.map(RuntimeException(_))).run
             json.asObject.flatMap(_.get("versions")).flatMap(_.asObject).map(_.keys.toSet)
               .getOrElse(Set.empty)
           case _ =>
@@ -93,7 +93,7 @@ case class NPMLive(client: Client, git: Git, gitHub: GitHub, maven: Maven, semVe
       response.status match
         case Status.Ok =>
           val body = response.body.asString.run
-          ZIO.fromEither(body.fromJson[Json].left.map(new Exception(_))).run
+          ZIO.fromEither(body.fromJson[Json].left.map(RuntimeException(_))).run
         case _ =>
           val body = response.body.asString.run
           ZIO.fail(ServerError(body, response.status.code)).run

@@ -60,7 +60,7 @@ object FileListCache:
         timeout     <- Timeout.make(upstreamTimeout)
         lookup       = Lookup[MavenCentral.GroupArtifactVersion, Redis, Throwable, List[String]]: gav =>
                          timeout(ZIO.scoped(fileService.getFileList(gav)))
-                           .mapError(_.fold(Exception(s"Timed out listing files for $gav after $upstreamTimeout"), identity))
+                           .mapError(_.fold(java.util.concurrent.TimeoutException(s"Timed out listing files for $gav after $upstreamTimeout"), identity))
                            .tap(backfillNumFiles(gav, _))
         cache       <- ZCache.makeWith(capacity, lookup):
                          case Exit.Success(_) => timeToLive

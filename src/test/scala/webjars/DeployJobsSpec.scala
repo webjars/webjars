@@ -46,6 +46,12 @@ object DeployJobsSpec extends ZIOSpecDefault:
     def create(deployable: Deployable, nameOrUrlish: String, upstreamVersion: String, licenseOverride: Option[Set[License]], groupIdOverride: Option[MavenCentral.GroupId]): ZIO[Scope, Throwable, (MavenCentral.ArtifactId, Deployable.ArchiveStream)] =
       ZIO.dieMessage("not used")
 
+  private class DyingDeployWebJar(defect: Throwable) extends DeployWebJar[Any]:
+    def deploy(deployable: Deployable, nameOrUrlish: String, upstreamVersion: String, maybeReleaseVersion: Option[String] = None, maybeSourceUri: Option[URL] = None, maybeLicense: Option[String] = None): ZStream[Scope, Throwable, String] =
+      ZStream.succeed("Got package info") ++ ZStream.die(defect)
+    def create(deployable: Deployable, nameOrUrlish: String, upstreamVersion: String, licenseOverride: Option[Set[License]], groupIdOverride: Option[MavenCentral.GroupId]): ZIO[Scope, Throwable, (MavenCentral.ArtifactId, Deployable.ArchiveStream)] =
+      ZIO.dieMessage("not used")
+
   /** A DeployWebJar that always succeeds with a fixed message. */
   private class SucceedingDeployWebJar extends DeployWebJar[Any]:
     def deploy(deployable: Deployable, nameOrUrlish: String, upstreamVersion: String, maybeReleaseVersion: Option[String] = None, maybeSourceUri: Option[URL] = None, maybeLicense: Option[String] = None): ZStream[Scope, Throwable, String] =
@@ -215,6 +221,38 @@ object DeployJobsSpec extends ZIOSpecDefault:
           out.exists(_ == "[deploy-failure:systemic]"),
           runCount == 0,
         )
+    },
+    test("a defect is an ERROR with its cause, and ends the stream with a message instead of hanging") {
+      defer:
+        val defect = NullPointerException("bug")
+        val jobs = DeployJobs.live[Any].build.provide(
+          ZLayer.succeed[DeployWebJar[Any]](DyingDeployWebJar(defect)),
+          TestInfrastructure.noopDeployFailureTrackerLayer,
+          Scope.default,
+        ).run.get[DeployJobs[Any]]
+
+        val out = jobs.deploy(FakeDeployable, "pkg", "1.0", deployDependencies = false).runCollect.run
+        val errors = ZTestLogger.logOutput.run.filter(_.logLevel >= LogLevel.Error)
+
+        assertTrue(
+          out.contains("[deploy-failure:systemic]"),
+          !out.exists(_.contains("bug")),
+          errors.size == 1,
+          errors.head.message().contains("name=pkg version=1.0"),
+          errors.head.cause.dieOption.contains(defect),
+        )
+    },
+    test("an upstream outage is a WARN, not an ERROR") {
+      defer:
+        val jobs = DeployJobs.live[Any].build.provide(
+          ZLayer.succeed[DeployWebJar[Any]](FailingDeployWebJar(ServerError("busy", 503))),
+          TestInfrastructure.noopDeployFailureTrackerLayer,
+          Scope.default,
+        ).run.get[DeployJobs[Any]]
+
+        val _ = jobs.deploy(FakeDeployable, "pkg", "1.0", deployDependencies = false).runCollect.run
+        val levels = ZTestLogger.logOutput.run.filter(_.message().contains("deploy failed")).map(_.logLevel)
+        assertTrue(levels == Chunk(LogLevel.Warning))
     },
     test("Successful deploy → tracker.resolveSuccess called with the deploy key") {
       defer:

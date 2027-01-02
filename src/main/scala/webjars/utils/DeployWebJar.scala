@@ -29,10 +29,14 @@ case class DeployWebJarLive[Env](mavenCentralWebJars: MavenCentralWebJars, maven
 
   private def webJarAlreadyDeployed(groupId: MavenCentral.GroupId, artifactId: MavenCentral.ArtifactId, version: MavenCentral.Version): ZIO[Scope & Redis & MavenCentralRepo, Throwable, Boolean] =
     mavenCentralWebJars.fetchPom(MavenCentral.GroupArtifactVersion(groupId, artifactId, version)).flatMap { _ =>
-      WebJarsCache.addPendingDeploy(WebJarsCache.PendingDeploy(groupId, artifactId, version)).ignoreLogged.as(true)
+      queueForRefresh(WebJarsCache.PendingDeploy(groupId, artifactId, version)).as(true)
     }.catchSome {
       case _: FileNotFoundException => ZIO.succeed(false)
     }
+
+  private def queueForRefresh(pending: WebJarsCache.PendingDeploy): URIO[Redis, Unit] =
+    WebJarsCache.addPendingDeploy(pending).unit
+      .catchAllCause(FailureLog.log(s"pending deploy not queued for ${pending.groupId}:${pending.artifactId}:${pending.version}", _))
 
   /** An empty version would otherwise reach Maven Central and fail there with
    *  an unclassified error that the deploy UI reports as a transient outage. */
@@ -135,9 +139,9 @@ case class DeployWebJarLive[Env](mavenCentralWebJars: MavenCentralWebJars, maven
                         )
                           // Record the GAV in the pending-deploys queue so the next
                           // refresh cycle picks up the new version once MC propagates.
-                          // .ignoreLogged so a Valkey hiccup never blocks a successful
+                          // Failures are only logged so a Valkey hiccup never blocks a successful
                           // publish — refresh-from-cache is best-effort.
-                          .zipLeft(WebJarsCache.addPendingDeploy(WebJarsCache.PendingDeploy(groupId, artifactId, releaseVersion)).ignoreLogged)
+                          .zipLeft(queueForRefresh(WebJarsCache.PendingDeploy(groupId, artifactId, releaseVersion)))
                           .map:
                             case GavPublicationGuard.Outcome.Published =>
                               s"""Deployed!

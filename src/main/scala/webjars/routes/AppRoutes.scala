@@ -275,10 +275,7 @@ case class AppRoutes[DeployerEnv](
               versionsEffect.map { versions =>
                 jsonResponse(versions.toJson)
               }
-            }.catchAllCause { cause =>
-              ZIO.logWarningCause(s"/versions failed for $webJarType:$name", cause)
-                .as(Response(Status.InternalServerError))
-            }
+            }.catchAllCause(AppRoutes.versionsFailure(s"$webJarType:$name", _))
           }
     },
 
@@ -452,7 +449,8 @@ case class AppRoutes[DeployerEnv](
         // get a file list for this version, so return 404.
         ZIO.succeed(corsHeaders(Response(Status.NotFound, body = Body.fromString(s"WebJar Not Found $groupId : $artifactId : $version"))))
       case e: Throwable =>
-        ZIO.succeed(corsHeaders(Response(Status.InternalServerError, body = Body.fromString(s"Problems retrieving WebJar ($groupId : $artifactId : $version) - ${e.getMessage}"))))
+        AppRoutes.failureStatus(s"/listfiles failed for $gav", Cause.fail(e)).map: status =>
+          corsHeaders(Response(status, body = Body.fromString(s"Problems retrieving WebJar ($groupId : $artifactId : $version) - ${e.getMessage}")))
     }
 
 object AppRoutes:
@@ -485,6 +483,17 @@ object AppRoutes:
         Body.fromChunk(bytes),
       )
 
+  /** An unknown package is the caller's 404, not a failure of ours. */
+  private[routes] def versionsFailure(name: String, cause: Cause[Throwable]): UIO[Response] =
+    cause.failureOrCause match
+      case Left(ServerError(_, 404)) => ZIO.succeed(Response(Status.NotFound))
+      case _ => failureStatus(s"/versions failed for $name", cause).map(Response(_))
+
+  /** Logs a failed request and picks its status: a 503 when it passes by itself, else a 500. */
+  private[routes] def failureStatus(message: String, cause: Cause[Throwable]): UIO[Status] =
+    val transient = cause.defects.isEmpty && cause.failures.nonEmpty && cause.failures.forall(FailureLog.isTransient)
+    FailureLog.log(message, cause).as(if transient then Status.ServiceUnavailable else Status.InternalServerError)
+
   private[routes] def createTextResponse(status: Status, message: String): Response =
     Response(
       status,
@@ -495,11 +504,7 @@ object AppRoutes:
   private[routes] def createFailureResponse(status: Status, endpoint: String, error: Throwable): UIO[Response] =
     val failure = DeployFailure.classify(error)
     val logMessage = s"$endpoint failed category=${DeployFailure.tag(failure)}"
-    val log = failure match
-      case _: DeployFailure.Systemic => ZIO.logErrorCause(logMessage, Cause.fail(error))
-      case _                         => ZIO.logWarningCause(logMessage, Cause.fail(error))
-
-    log.as(createTextResponse(status, DeployFailure.createUserMessage(failure)))
+    FailureLog.log(logMessage, Cause.fail(error)).as(createTextResponse(status, DeployFailure.createUserMessage(failure)))
 
   def live[DeployerEnv : Tag]: ZLayer[Git & Cache & MavenCentralWebJars & DeployWebJar[DeployerEnv] & DeployJobs[DeployerEnv] & FileListCache & AppConfig & SourceLocator & Classic & AllDeployables & WebJars & PopularMetrics & PopularRanking & SearchIndex, Nothing, AppRoutes[DeployerEnv]] =
     ZLayer.derive[AppRoutes[DeployerEnv]]

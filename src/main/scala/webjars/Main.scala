@@ -34,10 +34,11 @@ object Main extends ZIOAppDefault:
         // The catch-all makes unmatched GETs (e.g. the flood's random-hex
         // `/<hex>.mkv` probes) pass through the guard so `probe` can flag
         // their IPs; without it zio-http answers them before any middleware.
-        allRoutes = (appRoutes.routes ++ StaticAssets.routes ++ Routes(Method.GET / trailing -> Handler.notFound)) @@
-          CrawlerLimits.middleware @@
-          Middleware.requestLogging(loggedRequestHeaders = ClientId.identifyingHeaders) @@
-          guard.middleware
+        allRoutes = Logging.withRequestId:
+          (appRoutes.routes ++ StaticAssets.routes ++ Routes(Method.GET / trailing -> Handler.notFound)) @@
+            CrawlerLimits.middleware @@
+            Middleware.requestLogging(loggedRequestHeaders = ClientId.identifyingHeaders) @@
+            guard.middleware
         port = sys.env.get("PORT").flatMap(_.toIntOption).getOrElse(9000)
         _ <- ZIO.logInfo(s"Starting server on port $port")
         _ <- Server.serve(allRoutes).provideSome[Client & Redis & MavenCentral.Deploy.Sonatype & MavenCentral.MavenCentralRepo & CrawlerLimiter[MavenCentral.GroupArtifactVersion]](

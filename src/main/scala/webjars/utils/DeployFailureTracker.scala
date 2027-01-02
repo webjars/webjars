@@ -216,7 +216,7 @@ object DeployFailureTracker:
         ZIO.scoped(program)
           .map(Some(_))
           .catchAllCause { cause =>
-            ZIO.logWarningCause(s"deploy-failure tracker: failed to file/update issue for ${deployKey.asString}", cause).as(None)
+            FailureLog.log(s"deploy-failure tracker: failed to file/update issue for ${deployKey.asString}", cause).as(None)
           }
 
     def resolveSuccess(deployKey: DeployKey): URIO[Redis, Unit] =
@@ -234,7 +234,7 @@ object DeployFailureTracker:
                 ()
         ZIO.scoped(program)
           .catchAllCause { cause =>
-            ZIO.logWarningCause(s"deploy-failure tracker: failed to auto-close issue for ${deployKey.asString}", cause)
+            FailureLog.log(s"deploy-failure tracker: failed to auto-close issue for ${deployKey.asString}", cause)
           }
 
   val live: ZLayer[GitHub & AppConfig, Nothing, DeployFailureTracker] =

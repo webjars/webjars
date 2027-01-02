@@ -26,7 +26,8 @@ object Valkey:
     ZIO.systemWith: system =>
       system.env("REDIS_URL")
         .someOrFail(new RuntimeException("REDIS_URL env var not set"))
-        .map(URI(_))
+        // The exception for a malformed URI quotes it, password included.
+        .flatMap(url => ZIO.attempt(URI(url)).orElseFail(new RuntimeException("REDIS_URL is not a valid URI")))
 
   private val redisConfigLayer: ZLayer[Any, Throwable, RedisConfig] =
     ZLayer.fromZIO:
@@ -70,6 +71,8 @@ object Valkey:
               redis.ping().timeoutFail(TimeoutException(timeoutMsg))(connectionCheckTimeout).run
 
           redis
+      // The app starts anyway, but on a connection Redis may be refusing.
+      .tapErrorCause(ZIO.logFatalCause("Redis connection check failed at startup; continuing without it", _))
       .orElse:
         ZLayer.succeed(env.get[Redis])
 
